@@ -21,7 +21,7 @@ module.exports=async function handler(req,res){
     if(mapped)await db`UPDATE subscriptions SET status=${mapped},provider_status=${sub?.status||mapped},start_at=COALESCE(start_at,CASE WHEN ${sub?.start_at||0}>0 THEN to_timestamp(${sub.start_at}) END),next_charge_at=CASE WHEN ${sub?.charge_at||0}>0 THEN to_timestamp(${sub.charge_at}) ELSE next_charge_at END,updated_at=now() WHERE id=${local[0].id}`;
     if(payment){
      const captured=type==="subscription.charged"||payment.status==="captured";
-     const periodStart=unixDate(invoice?.billing_start||invoice?.start_at||payment?.created_at),periodEnd=unixDate(invoice?.billing_end||invoice?.end_at);
+     const periodStart=unixDate(invoice?.billing_start||invoice?.start_at||sub?.current_start||payment?.created_at),periodEnd=unixDate(invoice?.billing_end||invoice?.end_at||sub?.current_end);
      const paymentId=payment.id||null,invoiceId=invoice?.id||null;
      const existing=paymentId?await db`SELECT id FROM subscription_payments WHERE razorpay_payment_id=${paymentId}`:invoiceId?await db`SELECT id FROM subscription_payments WHERE razorpay_invoice_id=${invoiceId}`:[];
      if(existing.length){
