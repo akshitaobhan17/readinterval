@@ -20,3 +20,6 @@ module.exports=async function(req,res){
   default:return res.status(400).json({error:"Unknown subscription action"});
  }
 };
+
+// Razorpay signs the exact request bytes; do not let Vercel parse the body first.
+module.exports.config={api:{bodyParser:false}};
