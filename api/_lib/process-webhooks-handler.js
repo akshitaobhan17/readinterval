@@ -1,7 +1,8 @@
 const {getDb}=require("./db");
 const json=(res,s,b)=>res.status(s).json(b);
 const statusMap={"subscription.authenticated":"authenticated","subscription.activated":"active","subscription.charged":"active","subscription.pending":"pending","subscription.halted":"halted","subscription.cancelled":"cancelled","subscription.paused":"paused","subscription.resumed":"active","subscription.completed":"completed","subscription.expired":"expired"};
-const unixDate=v=>Number.isFinite(Number(v))&&Number(v)>0?new Date(Number(v)*1000).toISOString():null;\nconst {sendSubscriptionEmail}=require("./subscription-emails");
+const unixDate=v=>Number.isFinite(Number(v))&&Number(v)>0?new Date(Number(v)*1000).toISOString():null;
+const {sendSubscriptionEmail}=require("./subscription-emails");
 module.exports=async function handler(req,res){
  if(req.method!=="POST"){res.setHeader("Allow","POST");return json(res,405,{error:"Method not allowed"});}
  if(!process.env.DATABASE_URL||!process.env.SUBSCRIPTION_WORKER_SECRET)return json(res,503,{error:"Worker is not configured"});
