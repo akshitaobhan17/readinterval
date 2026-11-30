@@ -31,10 +31,9 @@ module.exports=async function(req,res){
    if(!rows.length)return json(res,404,{error:"Dispatch not found"});
    if(rows[0].status!=="shipped"&&rows[0].status!=="delivered")return json(res,409,{error:"Mark this issue as dispatched before marking it delivered"});
    const row=rows[0];
-   if(row.status==="delivered")return json(res,200,{success:true,alreadyDelivered:true});
-   await db`UPDATE dispatches SET status='delivered',delivered_at=COALESCE(delivered_at,now()),updated_at=now() WHERE id=${id}`;
-   await sendSubscriptionEmail({db,eventKey:"dispatch:"+id+":delivered",eventType:"issue_delivered",subscriptionId:row.subscription_id,dispatchId:id,customerId:row.customer_id,to:row.email,subject:"Your Interval has arrived",headline:"The latest Interval has landed.",paragraphs:["Hi "+(row.full_name||"there")+",","Your "+(row.format==="pocket"?"Pocket":"Regular")+" issue "+row.issue_code+" has been marked as delivered. We hope it finds a good spot on your table."]});
-   return json(res,200,{success:true,status:"delivered",emailSent:true});
+   if(row.status!=="delivered")await db`UPDATE dispatches SET status='delivered',delivered_at=COALESCE(delivered_at,now()),updated_at=now() WHERE id=${id}`;
+   const emailResult=await sendSubscriptionEmail({db,eventKey:"dispatch:"+id+":delivered",eventType:"issue_delivered",subscriptionId:row.subscription_id,dispatchId:id,customerId:row.customer_id,to:row.email,subject:"Your Interval has arrived",headline:"The latest Interval has landed.",paragraphs:["Hi "+(row.full_name||"there")+",","Your "+(row.format==="pocket"?"Pocket":"Regular")+" issue "+row.issue_code+" has been marked as delivered. We hope it finds a good spot on your table."]});
+   return json(res,200,{success:true,status:"delivered",emailSent:!emailResult.duplicate,alreadySent:Boolean(emailResult.duplicate)});
   }
   if(action==="email-history"){
    const id=String(req.query?.dispatchId||req.query?.subscriptionId||"").trim();
