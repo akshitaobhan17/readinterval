@@ -12,13 +12,13 @@ module.exports=async function(req,res){
  if(!/^[0-9a-f-]{36}$/i.test(localId))return json(res,400,{error:"A valid subscription ID is required"});
  const db=getDb();
  try{
-  const rows=await db`SELECT id,razorpay_subscription_id,status,current_period_end,next_charge_at,cancel_at_period_end,cancellation_effective_at FROM subscriptions WHERE id=${localId} LIMIT 1`;
+  const rows=await db`SELECT s.id,s.razorpay_subscription_id,s.status,s.current_period_end,s.next_charge_at,s.cancel_at_period_end,s.cancellation_effective_at,EXISTS(SELECT 1 FROM subscription_payments p WHERE p.subscription_id=s.id AND p.status='captured') AS has_paid FROM subscriptions s WHERE s.id=${localId} LIMIT 1`;
   if(!rows.length)return json(res,404,{error:"Subscription not found"});
   const sub=rows[0];
   if(sub.cancel_at_period_end)return json(res,409,{error:"Cancellation is already scheduled",effectiveAt:sub.cancellation_effective_at});
   if(["cancelled","completed","expired"].includes(sub.status))return json(res,409,{error:"This subscription has already ended"});
-  const cancelAtCycleEnd=["active","authenticated","pending","halted","paused"].includes(sub.status);
-  if(!cancelAtCycleEnd&&sub.status!=="created")return json(res,409,{error:"This subscription status cannot be cancelled automatically. Please review it in Razorpay."});
+  const cancelAtCycleEnd=Boolean(sub.has_paid)&&["active","authenticated","pending","halted","paused"].includes(sub.status);
+  if(!cancelAtCycleEnd&&!["created","authenticated","active","pending","halted","paused"].includes(sub.status))return json(res,409,{error:"This subscription status cannot be cancelled automatically. Please review it in Razorpay."});
   const rz=new Razorpay({key_id:process.env.RAZORPAY_KEY_ID,key_secret:process.env.RAZORPAY_KEY_SECRET});
   const provider=await rz.subscriptions.cancel(sub.razorpay_subscription_id,{cancel_at_cycle_end:cancelAtCycleEnd});
   const effectiveAt=cancelAtCycleEnd
