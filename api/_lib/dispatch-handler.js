@@ -11,7 +11,7 @@ module.exports=async function(req,res){
  if(req.method==="GET"){
   const issue=String(req.query?.issue||""),format=String(req.query?.format||"");
   if(!issue||!["regular","pocket"].includes(format))return json(res,400,{error:"issue and format are required"});
-  try{const db=getDb();const rows=await db`SELECT e.id,e.issue_code,e.format,e.quantity,e.entitlement_status,c.email,c.full_name,d.id dispatch_id,d.status dispatch_status,d.tracking_number,e.subscription_id,e.customer_id,a.recipient_name,a.line1,a.line2,a.city,a.state,a.postal_code,a.country_code,a.phone FROM issue_entitlements e JOIN customers c ON c.id=e.customer_id JOIN subscription_payments p ON p.id=e.payment_id AND p.status='captured' JOIN issues i ON i.issue_code=e.issue_code AND i.entitlement_cutoff_at>=p.billing_period_start AND i.entitlement_cutoff_at<p.billing_period_end LEFT JOIN dispatches d ON d.entitlement_id=e.id LEFT JOIN subscriptions s ON s.id=e.subscription_id LEFT JOIN customer_addresses a ON a.id=s.address_id WHERE e.issue_code=${issue} AND e.format=${format} AND e.entitlement_status IN ('eligible','held') ORDER BY c.email`;return json(res,200,{issue,format,rows});}catch(e){console.error(e.message);return json(res,500,{error:"Dispatch list unavailable"});}
+  try{const db=getDb();const rows=await db`SELECT e.id,e.issue_code,e.format,e.quantity,e.entitlement_status,c.email,c.full_name,d.id dispatch_id,d.status dispatch_status,d.tracking_number,e.subscription_id,e.customer_id,a.recipient_name,a.line1,a.line2,a.city,a.state,a.postal_code,a.country_code,a.phone FROM issue_entitlements e JOIN customers c ON c.id=e.customer_id JOIN subscription_payments p ON p.id=e.payment_id AND p.status='captured' JOIN issues i ON i.issue_code=e.issue_code AND i.entitlement_cutoff_at>=p.billing_period_start AND i.entitlement_cutoff_at<p.billing_period_end LEFT JOIN dispatches d ON d.entitlement_id=e.id LEFT JOIN subscriptions s ON s.id=e.subscription_id LEFT JOIN customer_addresses a ON a.id=s.address_id WHERE e.issue_code=${issue} AND e.format=${format} AND e.entitlement_status IN ('eligible','held','dispatched') ORDER BY c.email`;return json(res,200,{issue,format,rows});}catch(e){console.error(e.message);return json(res,500,{error:"Dispatch list unavailable"});}
  }
  if(req.method!=="POST")return json(res,405,{error:"Method not allowed"});
  if(process.env.VERCEL_ENV&&process.env.VERCEL_ENV!=="production")return json(res,403,{error:"Dispatch changes are disabled on preview deployments"});
@@ -53,7 +53,7 @@ module.exports=async function(req,res){
    const rows=await db`UPDATE dispatches d SET tracking_number=${tracking},courier=${courier||null},tracking_url=${url||null},status='shipped',shipped_at=COALESCE(shipped_at,now()),shipping_email_sent_at=now(),updated_at=now()
     FROM issue_entitlements e JOIN customers c ON c.id=e.customer_id
     WHERE d.id=${id} AND e.id=d.entitlement_id AND d.status IN ('queued','packed','exception','shipped') AND d.shipping_email_sent_at IS NULL
-    RETURNING d.id,d.issue_code,d.tracking_number,d.tracking_url,d.courier,e.format,c.email,c.full_name`;
+    RETURNING d.id,d.issue_code,d.tracking_number,d.tracking_url,d.courier,e.format,e.subscription_id,e.customer_id,c.email,c.full_name`;
    if(!rows.length)return json(res,409,{error:"Dispatch not found, or its shipping email was already sent"});
    const row=rows[0];
    if(!row.email){await db`UPDATE dispatches SET shipping_email_sent_at=NULL WHERE id=${id} AND shipping_email_id IS NULL`;return json(res,409,{error:"No customer email is attached to this dispatch"});}
