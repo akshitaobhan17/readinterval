@@ -22,3 +22,8 @@ test("database migration seeds all six checkout plans with matching amounts",()=
   assert.match(sql,new RegExp("\\('"+code+"'.*?"+amount+"\\s*, 'INR'","s"));
  }
 });
+
+test("all plans use the 100-year Razorpay subscription duration",()=>{
+ assert.deepEqual([PLANS.regular_monthly.totalCount,PLANS.regular_quarterly.totalCount,PLANS.regular_annual.totalCount],[1200,400,100]);
+ assert.deepEqual([PLANS.pocket_monthly.totalCount,PLANS.pocket_quarterly.totalCount,PLANS.pocket_annual.totalCount],[1200,400,100]);
+});
