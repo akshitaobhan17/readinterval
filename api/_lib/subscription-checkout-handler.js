@@ -37,10 +37,19 @@ module.exports=async function handler(req,res){
      INSERT INTO customers(email,normalized_email,full_name,phone) VALUES(${email},${email},${name},${phone})
      ON CONFLICT(normalized_email) DO UPDATE SET full_name=EXCLUDED.full_name,phone=EXCLUDED.phone,updated_at=now()
      RETURNING id
-   ), a AS (
+   ), a_updated AS (
+     UPDATE customer_addresses SET recipient_name=${recipient},line1=${line1},line2=${line2||null},city=${city},state=${state||null},postal_code=${postal},country_code=${country},phone=${phone},updated_at=now()
+     WHERE customer_id=(SELECT id FROM c) AND is_default=true AND archived_at IS NULL
+     RETURNING id,customer_id
+   ), a_inserted AS (
      INSERT INTO customer_addresses(customer_id,recipient_name,line1,line2,city,state,postal_code,country_code,phone,is_default)
      SELECT id,${recipient},${line1},${line2||null},${city},${state||null},${postal},${country},${phone},true FROM c
+     WHERE NOT EXISTS (SELECT 1 FROM a_updated)
      RETURNING id,customer_id
+   ), a AS (
+     SELECT id,customer_id FROM a_updated
+     UNION ALL
+     SELECT id,customer_id FROM a_inserted
    )
    INSERT INTO subscriptions(customer_id,plan_code,plan_version,razorpay_subscription_id,status,quantity,address_id,address_snapshot,checkout_idempotency_key)
    SELECT a.customer_id,${b.planCode},1,${provider.id},'created',1,a.id,${JSON.stringify({recipientName:recipient,line1,line2,city,state,postalCode:postal,countryCode:country,phone})}::jsonb,${key} FROM a
