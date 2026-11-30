@@ -173,3 +173,31 @@
 .intro-subscribe-cta{display:block;width:max-content;max-width:100%;margin:.4rem 0 0;background:var(--ink);color:var(--cream);padding:1.15rem 1.4rem;text-decoration:none;font:800 .85rem var(--body);letter-spacing:.05em}
 .intro-subscribe-cta:hover{background:var(--red);color:var(--ink)}
 .sub-plans{scroll-margin-top:1rem}
+
+
+/* Fix: keep the oversized italic intro word inside its heading line box.
+   The previous .88 line-height let the red "play." and its shadow collide
+   with the supporting paragraph, especially at laptop/mobile widths. */
+.sub-intro .display-head{
+  display:block;
+  line-height:1.08 !important;
+  margin:.5rem 0 1.5rem !important;
+  padding:0 0 .12em;
+}
+.sub-intro .display-head em{
+  display:inline-block;
+  line-height:1.08;
+  padding:.02em .08em .12em 0;
+  vertical-align:baseline;
+}
+.sub-intro .sub-deck{
+  display:block;
+  position:relative;
+  clear:both;
+  line-height:1.5;
+  margin:0 0 1.2rem !important;
+}
+@media(max-width:760px){
+  .sub-intro .display-head{line-height:1.1 !important;margin:.6rem 0 1.4rem !important}
+  .sub-intro .display-head em{line-height:1.1}
+}
