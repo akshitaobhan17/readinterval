@@ -5,6 +5,7 @@ async function readJson(req){if(req.body&&typeof req.body==="object"&&!Buffer.is
 module.exports=async function(req,res){
  const key=process.env.INTERVAL_ADMIN_KEY;
  if(!key||req.headers["x-admin-key"]!==key)return json(res,401,{error:"Unauthorized"});
+ if(process.env.VERCEL_ENV&&process.env.VERCEL_ENV!=="production")return json(res,403,{error:"Subscription changes are disabled on preview deployments"});
  if(req.method!=="POST"){res.setHeader("Allow","POST");return json(res,405,{error:"Method not allowed"});}
  if(!process.env.RAZORPAY_KEY_ID||!process.env.RAZORPAY_KEY_SECRET||!process.env.DATABASE_URL)return json(res,503,{error:"Subscription cancellation is not configured"});
  let body;try{body=await readJson(req);}catch{return json(res,400,{error:"Invalid cancellation request"});}
