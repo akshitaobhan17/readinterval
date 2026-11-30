@@ -1,6 +1,12 @@
 const crypto=require("node:crypto");
 const json=(res,s,b)=>res.status(s).json(b);
 function readRaw(req){return new Promise((resolve,reject)=>{const chunks=[];req.on("data",chunk=>chunks.push(Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk)));req.on("end",()=>resolve(Buffer.concat(chunks)));req.on("error",reject);});}
+async function invokeWorker(handler,secret){
+ const result={status:200,body:null};
+ const res={status(code){result.status=code;return this;},json(body){result.body=body;return this;},setHeader(){}};
+ await handler({method:"POST",headers:{authorization:"Bearer "+secret}},res);
+ return result;
+}
 module.exports=async function handler(req,res){
  if(req.method!=="POST"){res.setHeader("Allow","POST");return json(res,405,{error:"Method not allowed"});}
  const secret=process.env.RAZORPAY_WEBHOOK_SECRET;if(!secret||!process.env.DATABASE_URL)return json(res,503,{error:"Webhook is not configured"});
@@ -15,7 +21,20 @@ module.exports=async function handler(req,res){
   const rows=await db`INSERT INTO webhook_events(provider,event_id,provider_event_id,event_type,payload,signature_valid,processing_status)
   VALUES('razorpay',${eventId},${eventId},${event.event||"unknown"},${event}::jsonb,true,'received')
   ON CONFLICT(provider,provider_event_id) DO NOTHING RETURNING id`;
-  return json(res,200,{received:true,duplicate:!rows.length,queued:Boolean(rows.length)});
+  // Process verified events immediately on Hobby deployments (which only support
+  // daily Vercel Cron). The scheduled worker remains a retry/recovery backstop.
+  let processing=null,entitlements=null;
+  if(rows.length&&process.env.SUBSCRIPTION_WORKER_SECRET){
+   try{
+    const processWebhooks=require("./process-webhooks-handler");
+    processing=await invokeWorker(processWebhooks,process.env.SUBSCRIPTION_WORKER_SECRET);
+    if(processing.status<400){
+     const processEntitlements=require("./process-entitlements-handler");
+     entitlements=await invokeWorker(processEntitlements,process.env.SUBSCRIPTION_WORKER_SECRET);
+    }
+   }catch(workerError){console.error("inline subscription worker failed",workerError.message);}
+  }
+  return json(res,200,{received:true,duplicate:!rows.length,queued:Boolean(rows.length),processed:processing?.body?.processed??0,processingFailed:processing?.status>=400||false,entitlementsProcessed:entitlements?.body?.completed??0});
  }catch(e){console.error("webhook receipt failed",e.message);return json(res,500,{error:"Webhook receipt could not be persisted"});}
 };
 module.exports.config={api:{bodyParser:false}};
