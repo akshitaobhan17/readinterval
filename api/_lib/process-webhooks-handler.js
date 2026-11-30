@@ -5,8 +5,11 @@ const unixDate=v=>Number.isFinite(Number(v))&&Number(v)>0?new Date(Number(v)*100
 const {sendSubscriptionEmail}=require("./subscription-emails");
 module.exports=async function handler(req,res){
  if(req.method!=="POST"){res.setHeader("Allow","POST");return json(res,405,{error:"Method not allowed"});}
- if(!process.env.DATABASE_URL||!process.env.SUBSCRIPTION_WORKER_SECRET)return json(res,503,{error:"Worker is not configured"});
- if(req.headers.authorization!=="Bearer "+process.env.SUBSCRIPTION_WORKER_SECRET)return json(res,401,{error:"Unauthorized"});
+ if(!process.env.DATABASE_URL||(!process.env.SUBSCRIPTION_WORKER_SECRET&&!process.env.CRON_SECRET))return json(res,503,{error:"Worker not configured"});
+ const authorization=req.headers.authorization;
+ const workerAuthorized=Boolean(process.env.SUBSCRIPTION_WORKER_SECRET&&authorization==="Bearer "+process.env.SUBSCRIPTION_WORKER_SECRET);
+ const cronAuthorized=Boolean(process.env.CRON_SECRET&&authorization==="Bearer "+process.env.CRON_SECRET);
+ if(!workerAuthorized&&!cronAuthorized)return json(res,401,{error:"Unauthorized"});
  const db=getDb();
  try{
   const rows=await db`WITH due AS (SELECT id FROM webhook_events WHERE ((processing_status IN ('received','failed') AND (next_attempt_at IS NULL OR next_attempt_at<=now())) OR (processing_status='processing' AND locked_at < now()-interval '10 minutes')) ORDER BY received_at FOR UPDATE SKIP LOCKED LIMIT 25)
