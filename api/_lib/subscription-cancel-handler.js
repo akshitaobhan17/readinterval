@@ -1,0 +1,29 @@
+const Razorpay=require("razorpay");
+const {getDb}=require("./db");
+const json=(res,s,b)=>res.status(s).json(b);
+module.exports=async function(req,res){
+ const key=process.env.INTERVAL_ADMIN_KEY;
+ if(!key||req.headers["x-admin-key"]!==key)return json(res,401,{error:"Unauthorized"});
+ if(req.method!=="POST"){res.setHeader("Allow","POST");return json(res,405,{error:"Method not allowed"});}
+ if(!process.env.RAZORPAY_KEY_ID||!process.env.RAZORPAY_KEY_SECRET||!process.env.DATABASE_URL)return json(res,503,{error:"Subscription cancellation is not configured"});
+ const localId=String(req.body?.subscriptionId||"").trim();
+ if(!/^[0-9a-f-]{36}$/i.test(localId))return json(res,400,{error:"A valid subscription ID is required"});
+ const db=getDb();
+ try{
+  const rows=await db`SELECT id,razorpay_subscription_id,status,current_period_end,next_charge_at,cancel_at_period_end,cancellation_effective_at FROM subscriptions WHERE id=${localId} LIMIT 1`;
+  if(!rows.length)return json(res,404,{error:"Subscription not found"});
+  const sub=rows[0];
+  if(sub.cancel_at_period_end)return json(res,409,{error:"Cancellation is already scheduled",effectiveAt:sub.cancellation_effective_at});
+  if(["cancelled","completed","expired"].includes(sub.status))return json(res,409,{error:"This subscription has already ended"});
+  const cancelAtCycleEnd=["active","authenticated","pending","halted","paused"].includes(sub.status);
+  if(!cancelAtCycleEnd&&sub.status!=="created")return json(res,409,{error:"This subscription status cannot be cancelled automatically. Please review it in Razorpay."});
+  const rz=new Razorpay({key_id:process.env.RAZORPAY_KEY_ID,key_secret:process.env.RAZORPAY_KEY_SECRET});
+  const provider=await rz.subscriptions.cancel(sub.razorpay_subscription_id,{cancel_at_cycle_end:cancelAtCycleEnd});
+  const effectiveAt=cancelAtCycleEnd
+   ? (Number(provider.current_end)>0?new Date(Number(provider.current_end)*1000).toISOString():sub.current_period_end||sub.next_charge_at||null)
+   : new Date().toISOString();
+  const updated=await db`UPDATE subscriptions SET cancel_at_period_end=${cancelAtCycleEnd},cancellation_effective_at=${effectiveAt},cancelled_at=CASE WHEN ${!cancelAtCycleEnd} THEN now() ELSE cancelled_at END,updated_at=now() WHERE id=${localId} RETURNING id,status,cancel_at_period_end,cancellation_effective_at`;
+  await db`INSERT INTO subscription_audit_log(actor_type,actor_id,entity_type,entity_id,action,details) VALUES('admin','subscription-desk','subscription',${localId},'cancellation_requested',${JSON.stringify({providerSubscriptionId:sub.razorpay_subscription_id,cancelAtCycleEnd,effectiveAt,status:provider.status||null})}::jsonb)`;
+  return json(res,200,{success:true,cancelAtCycleEnd,effectiveAt,providerStatus:provider.status||null,subscription:updated[0]});
+ }catch(e){console.error("subscription cancellation failed",e.message);return json(res,502,{error:"Razorpay could not confirm the cancellation. No local cancellation was recorded."});}
+};
