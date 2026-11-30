@@ -1,5 +1,6 @@
 const {getDb}=require("./db");
-const json=(res,s,b)=>res.status(s).json(b);\nconst {sendSubscriptionEmail}=require("./subscription-emails");
+const json=(res,s,b)=>res.status(s).json(b);
+const {sendSubscriptionEmail}=require("./subscription-emails");
 const escapeHtml=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]));
 async function sendShippingEmail(db,row,dispatchId){
  const tracking=row.tracking_url?" Track it here: "+row.tracking_url:"";
