@@ -2,7 +2,7 @@ const {getDb}=require("./db");
 const json=(res,s,b)=>res.status(s).json(b);
 const {sendSubscriptionEmail}=require("./subscription-emails");
 const escapeHtml=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]));
-async function sendShippingEmail(db,row,dispatchId){
+async function readJson(req){if(req.body&&typeof req.body==="object"&&!Buffer.isBuffer(req.body))return req.body;if(typeof req.body==="string")return JSON.parse(req.body);if(Buffer.isBuffer(req.body))return JSON.parse(req.body.toString("utf8"));const chunks=[];for await(const chunk of req)chunks.push(Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk));const raw=Buffer.concat(chunks).toString("utf8");return raw?JSON.parse(raw):{};}\nasync function sendShippingEmail(db,row,dispatchId){
  const tracking=row.tracking_url?" Track it here: "+row.tracking_url:"";
  return sendSubscriptionEmail({db,eventKey:"dispatch:"+dispatchId+":shipped",eventType:"issue_dispatched",subscriptionId:row.subscription_id,dispatchId,customerId:row.customer_id,to:row.email,subject:"Your Interval is on its way",headline:"A little reading is on its way.",paragraphs:["Hi "+(row.full_name||"there")+",","Your "+(row.format==="pocket"?"Pocket":"Regular")+" issue "+row.issue_code+" has been dispatched.","Courier: "+(row.courier||"Not specified")+" · Tracking number: "+row.tracking_number+(tracking?" · "+tracking:"")]});
 }
@@ -21,7 +21,7 @@ module.exports=async function(req,res){
  }
  if(req.method!=="POST")return json(res,405,{error:"Method not allowed"});
  if(process.env.VERCEL_ENV&&process.env.VERCEL_ENV!=="production")return json(res,403,{error:"Dispatch changes are disabled on preview deployments"});
- const b=req.body||{},action=b.action,db=getDb();
+ let b;try{b=await readJson(req);}catch{return json(res,400,{error:"Invalid dispatch request"});}\n const action=b.action,db=getDb();
  try{
   if(action==="create"){
    const issue=String(b.issue||""),format=String(b.format||""),batchCode=String(b.batchCode||"");
