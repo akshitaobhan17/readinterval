@@ -3,8 +3,11 @@ const {allocateIssueCodes,entitlementIdempotencyKey}=require("./entitlements");
 const json=(res,s,b)=>res.status(s).json(b);
 module.exports=async function handler(req,res){
  if(req.method!=="POST"){res.setHeader("Allow","POST");return json(res,405,{error:"Method not allowed"});}
- if(!process.env.DATABASE_URL||!process.env.SUBSCRIPTION_WORKER_SECRET)return json(res,503,{error:"Worker not configured"});
- if(req.headers.authorization!=="Bearer "+process.env.SUBSCRIPTION_WORKER_SECRET)return json(res,401,{error:"Unauthorized"});
+ if(!process.env.DATABASE_URL||(!process.env.SUBSCRIPTION_WORKER_SECRET&&!process.env.CRON_SECRET))return json(res,503,{error:"Worker not configured"});
+ const authorization=req.headers.authorization;
+ const workerAuthorized=Boolean(process.env.SUBSCRIPTION_WORKER_SECRET&&authorization==="Bearer "+process.env.SUBSCRIPTION_WORKER_SECRET);
+ const cronAuthorized=Boolean(process.env.CRON_SECRET&&authorization==="Bearer "+process.env.CRON_SECRET);
+ if(!workerAuthorized&&!cronAuthorized)return json(res,401,{error:"Unauthorized"});
  const db=getDb();try{
   const payments=await db`SELECT p.id,p.subscription_id,p.billing_period_start,p.billing_period_end,p.status,p.paid_at,s.plan_code,s.plan_version,s.status AS subscription_status,s.cancellation_effective_at,c.id AS customer_id
    FROM subscription_payments p JOIN subscriptions s ON s.id=p.subscription_id JOIN customers c ON c.id=s.customer_id
