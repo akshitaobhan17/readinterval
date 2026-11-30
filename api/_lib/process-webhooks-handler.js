@@ -28,7 +28,7 @@ module.exports=async function handler(req,res){
       await db`UPDATE subscription_payments SET status=CASE WHEN ${captured} THEN 'captured' WHEN ${payment.status==="failed"} THEN 'failed' ELSE status END,paid_at=CASE WHEN ${captured} THEN COALESCE(paid_at,now()) ELSE paid_at END,provider_status=${payment.status||type},billing_period_start=COALESCE(billing_period_start,${periodStart}),billing_period_end=COALESCE(billing_period_end,${periodEnd}),raw_data=${payment}::jsonb WHERE id=${existing[0].id}`;
      }else{
       await db`INSERT INTO subscription_payments(subscription_id,razorpay_payment_id,razorpay_invoice_id,amount_paise,currency,status,paid_at,provider_status,raw_data,billing_period_start,billing_period_end)
-      VALUES(${local[0].id},${paymentId},${invoiceId},${payment.amount||invoice?.amount||0},${payment.currency||invoice?.currency||"INR"},${captured?"captured":payment.status==="failed"?"failed":"authorized"},${captured?"now()":null},${payment.status||type},${payment}::jsonb,${periodStart},${periodEnd}) ON CONFLICT DO NOTHING`;
+      VALUES(${local[0].id},${paymentId},${invoiceId},${payment.amount||invoice?.amount||0},${payment.currency||invoice?.currency||"INR"},${captured?"captured":payment.status==="failed"?"failed":"authorized"},CASE WHEN ${captured} THEN now() ELSE NULL END,${payment.status||type},${payment}::jsonb,${periodStart},${periodEnd}) ON CONFLICT DO NOTHING`;
      }
     }
     await db`UPDATE webhook_events SET processing_status='processed',processed_at=now(),error=NULL,next_attempt_at=NULL,locked_at=NULL WHERE id=${e.id}`;processed++;
