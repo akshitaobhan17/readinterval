@@ -2,6 +2,7 @@ const {getDb}=require("./db");
 const json=(res,s,b)=>res.status(s).json(b);
 const statusMap={"subscription.authenticated":"authenticated","subscription.activated":"active","subscription.charged":"active","subscription.pending":"pending","subscription.halted":"halted","subscription.cancelled":"cancelled","subscription.paused":"paused","subscription.resumed":"active","subscription.completed":"completed","subscription.expired":"expired"};
 const unixDate=v=>Number.isFinite(Number(v))&&Number(v)>0?new Date(Number(v)*1000).toISOString():null;
+const {sendSubscriptionEmail}=require("./subscription-emails");
 module.exports=async function handler(req,res){
  if(req.method!=="POST"){res.setHeader("Allow","POST");return json(res,405,{error:"Method not allowed"});}
  if(!process.env.DATABASE_URL||!process.env.SUBSCRIPTION_WORKER_SECRET)return json(res,503,{error:"Worker is not configured"});
@@ -29,6 +30,20 @@ module.exports=async function handler(req,res){
      }else{
       await db`INSERT INTO subscription_payments(subscription_id,razorpay_payment_id,razorpay_invoice_id,amount_paise,currency,status,paid_at,provider_status,raw_data,billing_period_start,billing_period_end)
       VALUES(${local[0].id},${paymentId},${invoiceId},${payment.amount||invoice?.amount||0},${payment.currency||invoice?.currency||"INR"},${captured?"captured":payment.status==="failed"?"failed":"authorized"},CASE WHEN ${captured} THEN now() ELSE NULL END,${payment.status||type},${payment}::jsonb,${periodStart},${periodEnd}) ON CONFLICT DO NOTHING`;
+     }
+     if(type==="subscription.charged"&&captured){
+      const customer=await db`SELECT s.id AS subscription_id,s.plan_code,c.id AS customer_id,c.email,c.full_name FROM subscriptions s JOIN customers c ON c.id=s.customer_id WHERE s.id=${local[0].id} LIMIT 1`;
+      if(customer.length){
+       const prior=await db`SELECT count(*)::int AS n FROM subscription_payments WHERE subscription_id=${local[0].id} AND status='captured'`;
+       const first=Number(prior[0]?.n||0)<=1;
+       const plan=String(customer[0].plan_code||"").replace(/_/g," ");
+       const period=periodEnd?new Date(periodEnd).toLocaleDateString("en-IN",{day:"numeric",month:"long",year:"numeric"}):"your next billing date";
+       await sendSubscriptionEmail({db,eventKey:"razorpay:"+e.event_id,eventType:first?"subscription_welcome":"subscription_renewal",subscriptionId:customer[0].subscription_id,customerId:customer[0].customer_id,to:customer[0].email,subject:first?"Welcome to The Interval":"Your next Interval is sorted",headline:first?"You're on the list.":"Another Interval is on its way.",paragraphs:["Hi "+(customer[0].full_name||"there")+",",first?"Your subscription is now paid and in motion. We're delighted to have you between the pages.":"Your subscription payment has come through. Your next issue is covered.","We'll let you know when your issue is dispatched."],details:[{label:"Plan",value:plan},{label:"Paid",value:((Number(payment.amount||0))/100).toLocaleString("en-IN",{style:"currency",currency:"INR"})},{label:"Covered through",value:period}]});
+      }
+     }
+     if((type==="subscription.pending"||type==="subscription.halted")&&payment?.status==="failed"){
+      const customer=await db`SELECT s.id AS subscription_id,c.id AS customer_id,c.email,c.full_name FROM subscriptions s JOIN customers c ON c.id=s.customer_id WHERE s.id=${local[0].id} LIMIT 1`;
+      if(customer.length)await sendSubscriptionEmail({db,eventKey:"razorpay:"+e.event_id,eventType:"subscription_payment_failed",subscriptionId:customer[0].subscription_id,customerId:customer[0].customer_id,to:customer[0].email,subject:"A little payment hiccup",headline:"Looks like a payment hiccup.",paragraphs:["Hi "+(customer[0].full_name||"there")+",","Razorpay couldn't complete your latest subscription payment. Your next issue may be affected until the payment is successful.","Please check your payment method or retry through your Razorpay subscription link. If you need a hand, write to orders@readinterval.in."]});
      }
     }
     await db`UPDATE webhook_events SET processing_status='processed',processed_at=now(),error=NULL,next_attempt_at=NULL,locked_at=NULL WHERE id=${e.id}`;processed++;
