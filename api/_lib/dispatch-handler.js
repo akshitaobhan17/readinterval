@@ -1,5 +1,5 @@
 const {getDb}=require("./db");
-const json=(res,s,b)=>res.status(s).json(b);
+const json=(res,s,b)=>res.status(s).json(b);\nconst {sendSubscriptionEmail}=require("./subscription-emails");
 const escapeHtml=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]));
 async function sendShippingEmail(row){
  const response=await fetch("https://api.resend.com/emails",{
@@ -33,6 +33,26 @@ module.exports=async function(req,res){
    if(!rows.length)return json(res,404,{error:"Issue/format not found or unavailable"});
    const batch=rows[0];const result=await db`INSERT INTO dispatches(entitlement_id,issue_code,quantity,address_snapshot,batch_id,status) SELECT e.id,e.issue_code,e.quantity,COALESCE(s.address_snapshot,'{}'::jsonb),${batch.id},'queued' FROM issue_entitlements e JOIN subscriptions s ON s.id=e.subscription_id JOIN subscription_payments p ON p.id=e.payment_id AND p.status='captured' JOIN issues i ON i.issue_code=e.issue_code AND i.entitlement_cutoff_at>=p.billing_period_start AND i.entitlement_cutoff_at<p.billing_period_end WHERE e.issue_code=${issue} AND e.format=${format} AND e.entitlement_status='eligible' ON CONFLICT(entitlement_id) DO NOTHING RETURNING id`;
    return json(res,201,{batch:batch.batch_code,createdDispatches:result.length});
+  }
+  if(action==="delivered"){
+   const id=String(b.dispatchId||"").trim();
+   if(!id)return json(res,400,{error:"dispatchId required"});
+   const rows=await db`SELECT d.id,d.issue_code,d.status,e.subscription_id,e.customer_id,c.email,c.full_name,e.format FROM dispatches d JOIN issue_entitlements e ON e.id=d.entitlement_id JOIN customers c ON c.id=e.customer_id WHERE d.id=${id} LIMIT 1`;
+   if(!rows.length)return json(res,404,{error:"Dispatch not found"});
+   if(rows[0].status!=="shipped"&&rows[0].status!=="delivered")return json(res,409,{error:"Mark this issue as dispatched before marking it delivered"});
+   const row=rows[0];
+   if(row.status==="delivered")return json(res,200,{success:true,alreadyDelivered:true});
+   await db`UPDATE dispatches SET status='delivered',delivered_at=COALESCE(delivered_at,now()),updated_at=now() WHERE id=${id}`;
+   await sendSubscriptionEmail({db,eventKey:"dispatch:"+id+":delivered",eventType:"issue_delivered",subscriptionId:row.subscription_id,dispatchId:id,customerId:row.customer_id,to:row.email,subject:"Your Interval has arrived",headline:"The latest Interval has landed.",paragraphs:["Hi "+(row.full_name||"there")+",","Your "+(row.format==="pocket"?"Pocket":"Regular")+" issue "+row.issue_code+" has been marked as delivered. We hope it finds a good spot on your table."]});
+   return json(res,200,{success:true,status:"delivered",emailSent:true});
+  }
+  if(action==="email-history"){
+   const id=String(req.query?.dispatchId||req.query?.subscriptionId||"").trim();
+   if(!id)return json(res,400,{error:"subscriptionId or dispatchId required"});
+   const rows=req.query?.dispatchId
+    ?await db`SELECT id,event_type,recipient_email,subject,status,resend_email_id,error,created_at,sent_at FROM subscription_email_events WHERE dispatch_id=${id} ORDER BY created_at DESC LIMIT 50`
+    :await db`SELECT id,event_type,recipient_email,subject,status,resend_email_id,error,created_at,sent_at FROM subscription_email_events WHERE subscription_id=${id} ORDER BY created_at DESC LIMIT 50`;
+   return json(res,200,{emails:rows});
   }
   if(action==="tracking"){
    const id=String(b.dispatchId||""),tracking=String(b.trackingNumber||"").trim(),courier=String(b.courier||"").trim(),url=String(b.trackingUrl||"").trim();
