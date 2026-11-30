@@ -12,7 +12,16 @@ module.exports=async function handler(req,res){
  if(!plan||!plan.enabled||!Number.isInteger(plan.billingAmount)||plan.billingAmount<=0)return json(res,400,{error:"Invalid subscription plan"});
  const name=clean(b.fullName),email=clean(b.email).toLowerCase(),phone=clean(b.phone);
  const a=b.address||{},recipient=clean(a.recipientName)||name,line1=clean(a.line1),line2=clean(a.line2),city=clean(a.city),state=clean(a.state),postal=clean(a.postalCode),country=clean(a.countryCode)||"IN";
- if(name.length<2||!/^\S+@\S+\.\S+$/.test(email)||phone.length<8||!line1||!city||!postal||!/^[A-Z]{2}$/.test(country))return json(res,400,{error:"Complete customer and delivery address details are required"});
+ const fieldErrors={};
+ if(name.length<2)fieldErrors.fullName="Enter your full name (at least 2 characters).";
+ if(!/^\S+@\S+\.\S+$/.test(email))fieldErrors.email="Enter a valid email address, for example name@example.com.";
+ if(phone.replace(/\D/g,"").length<10)fieldErrors.phone="Enter a valid 10-digit mobile number.";
+ if(!line1)fieldErrors.line1="Enter your house number, building and street.";
+ if(!city)fieldErrors.city="Enter your city.";
+ if(!state)fieldErrors.state="Enter your state.";
+ if(!/^\d{6}$/.test(postal))fieldErrors.postalCode="Enter a valid 6-digit Indian PIN code.";
+ if(!/^[A-Z]{2}$/.test(country))fieldErrors.countryCode="Choose a valid country.";
+ if(Object.keys(fieldErrors).length)return json(res,400,{error:"A few details need your attention. Please correct the highlighted fields.",fields:fieldErrors});
  const planId=process.env[plan.razorpayPlanEnv];
  if(!planId)return json(res,503,{error:"This plan is not configured for recurring billing yet"});
  if(!process.env.RAZORPAY_KEY_ID||!process.env.RAZORPAY_KEY_SECRET||!process.env.DATABASE_URL)return json(res,503,{error:"Subscription checkout is not configured"});
