@@ -4,11 +4,13 @@ const {getPlan}=require("./subscription-plans");
 
 const json=(res,status,body)=>res.status(status).json(body);
 const clean=v=>typeof v==="string"?v.trim():"";
+async function readJson(req){if(req.body&&typeof req.body==="object"&&!Buffer.isBuffer(req.body))return req.body;if(typeof req.body==="string")return JSON.parse(req.body);if(Buffer.isBuffer(req.body))return JSON.parse(req.body.toString("utf8"));const chunks=[];for await(const chunk of req)chunks.push(Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk));const raw=Buffer.concat(chunks).toString("utf8");return raw?JSON.parse(raw):{};}
 module.exports=async function handler(req,res){
  if(req.method!=="POST"){res.setHeader("Allow","POST");return json(res,405,{error:"Method not allowed"});}
  const key=clean(req.headers["x-idempotency-key"]);
  if(!key||key.length<12||key.length>128)return json(res,400,{error:"A valid checkout idempotency key is required"});
- const b=req.body||{},plan=getPlan(clean(b.planCode));
+ let b;try{b=await readJson(req);}catch{return json(res,400,{error:"Invalid checkout request"});}
+ const plan=getPlan(clean(b.planCode));
  if(!plan||!plan.enabled||!Number.isInteger(plan.billingAmount)||plan.billingAmount<=0)return json(res,400,{error:"Invalid subscription plan"});
  const name=clean(b.fullName),email=clean(b.email).toLowerCase(),phone=clean(b.phone);
  const a=b.address||{},recipient=clean(a.recipientName)||name,line1=clean(a.line1),line2=clean(a.line2),city=clean(a.city),state=clean(a.state),postal=clean(a.postalCode),country=clean(a.countryCode)||"IN";
