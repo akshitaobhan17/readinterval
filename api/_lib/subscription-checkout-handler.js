@@ -46,6 +46,13 @@ module.exports=async function handler(req,res){
    SELECT a.customer_id,${b.planCode},1,${provider.id},'created',1,a.id,${JSON.stringify({recipientName:recipient,line1,line2,city,state,postalCode:postal,countryCode:country,phone})}::jsonb,${key} FROM a
    RETURNING id,razorpay_subscription_id,status`;
    return json(res,201,{localId:rows[0].id,subscriptionId:rows[0].razorpay_subscription_id,status:rows[0].status,shortUrl:provider.short_url,planCode:b.planCode,amountPaise:plan.billingAmount,currency:"INR"});
-  }catch(dbErr){try{await rz.subscriptions.cancel(provider.id,false);}catch(cancelErr){console.error("subscription compensation failed",provider.id,cancelErr.message);}throw dbErr;}
+  }catch(dbErr){
+   // A simultaneous retry can win the unique idempotency-key insert. Reuse that
+   // durable subscription and cancel only the extra provider subscription.
+   const raced=await db`SELECT id,razorpay_subscription_id,status FROM subscriptions WHERE checkout_idempotency_key=${key} LIMIT 1`;
+   try{await rz.subscriptions.cancel(provider.id,false);}catch(cancelErr){console.error("subscription compensation failed",provider.id,cancelErr.message);}
+   if(raced.length)return json(res,200,{subscriptionId:raced[0].razorpay_subscription_id,localId:raced[0].id,status:raced[0].status,reused:true});
+   throw dbErr;
+  }
  }catch(e){console.error("subscription checkout failed",e.message);return json(res,500,{error:"Unable to start subscription checkout"});}
 };
