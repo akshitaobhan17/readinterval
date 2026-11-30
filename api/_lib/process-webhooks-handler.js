@@ -1,6 +1,6 @@
 const {getDb}=require("./db");
 const json=(res,s,b)=>res.status(s).json(b);
-const statusMap={"subscription.authenticated":"authenticated","subscription.activated":"active","subscription.pending":"pending","subscription.halted":"halted","subscription.cancelled":"cancelled","subscription.paused":"paused","subscription.resumed":"active","subscription.completed":"completed","subscription.expired":"expired"};
+const statusMap={"subscription.authenticated":"authenticated","subscription.activated":"active","subscription.charged":"active","subscription.pending":"pending","subscription.halted":"halted","subscription.cancelled":"cancelled","subscription.paused":"paused","subscription.resumed":"active","subscription.completed":"completed","subscription.expired":"expired"};
 const unixDate=v=>Number.isFinite(Number(v))&&Number(v)>0?new Date(Number(v)*1000).toISOString():null;
 module.exports=async function handler(req,res){
  if(req.method!=="POST"){res.setHeader("Allow","POST");return json(res,405,{error:"Method not allowed"});}
@@ -18,7 +18,7 @@ module.exports=async function handler(req,res){
     const local=await db`SELECT id FROM subscriptions WHERE razorpay_subscription_id=${sid} LIMIT 1`;
     if(!local.length){await db`UPDATE webhook_events SET processing_status='failed',error='Subscription mapping not found',next_attempt_at=now()+interval '5 minutes',locked_at=NULL WHERE id=${e.id}`;failed++;continue;}
     const mapped=statusMap[type];
-    if(mapped&&Number(p.created_at)>0)await db`UPDATE subscriptions SET status=${mapped},provider_status=${sub?.status||mapped},provider_event_at=to_timestamp(${p.created_at}),start_at=COALESCE(start_at,CASE WHEN ${sub?.start_at||0}>0 THEN to_timestamp(${sub.start_at}) END),next_charge_at=CASE WHEN ${sub?.charge_at||0}>0 THEN to_timestamp(${sub.charge_at}) ELSE next_charge_at END,updated_at=now() WHERE id=${local[0].id} AND status NOT IN ('cancelled','completed','expired') AND (provider_event_at IS NULL OR provider_event_at<=to_timestamp(${p.created_at}))`;
+    if(Number(p.created_at)>0)await db`UPDATE subscriptions SET status=CASE WHEN ${Boolean(mapped)} AND status NOT IN ('cancelled','completed','expired') THEN ${mapped||'active'} ELSE status END,provider_status=COALESCE(${sub?.status||mapped||null},provider_status),provider_event_at=to_timestamp(${p.created_at}),start_at=COALESCE(start_at,CASE WHEN ${sub?.start_at||0}>0 THEN to_timestamp(${sub.start_at}) END),current_period_start=CASE WHEN ${sub?.current_start||0}>0 THEN to_timestamp(${sub.current_start}) ELSE current_period_start END,current_period_end=CASE WHEN ${sub?.current_end||0}>0 THEN to_timestamp(${sub.current_end}) ELSE current_period_end END,next_charge_at=CASE WHEN ${sub?.charge_at||0}>0 THEN to_timestamp(${sub.charge_at}) ELSE next_charge_at END,updated_at=now() WHERE id=${local[0].id} AND (provider_event_at IS NULL OR provider_event_at<=to_timestamp(${p.created_at}))`;
     if(payment){
      const captured=type==="subscription.charged"||payment.status==="captured";
      const periodStart=unixDate(invoice?.billing_start||invoice?.start_at||sub?.current_start||payment?.created_at),periodEnd=unixDate(invoice?.billing_end||invoice?.end_at||sub?.current_end);
