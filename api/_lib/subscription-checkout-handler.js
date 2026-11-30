@@ -30,17 +30,26 @@ module.exports=async function handler(req,res){
   const existing=await db`SELECT id,razorpay_subscription_id,status FROM subscriptions WHERE checkout_idempotency_key=${key} LIMIT 1`;
   if(existing.length)return json(res,200,{subscriptionId:existing[0].razorpay_subscription_id,localId:existing[0].id,status:existing[0].status,reused:true});
   // Create provider subscription first; compensate by cancelling if local transaction fails.
-  const provider=await rz.subscriptions.create({plan_id:planId,quantity:1,total_count:plan.cadence==='monthly'?12:plan.cadence==='quarterly'?4:1,customer_notify:1,notes:{interval_customer_email:email,interval_plan_code:b.planCode,interval_checkout_key:key}});
+  const provider=await rz.subscriptions.create({plan_id:planId,quantity:1,total_count:plan.totalCount,customer_notify:1,notes:{interval_customer_email:email,interval_plan_code:b.planCode,interval_checkout_key:key}});
   if(!provider?.id)throw new Error("Razorpay did not return a subscription ID");
   try{
    const rows=await db`WITH c AS (
      INSERT INTO customers(email,normalized_email,full_name,phone) VALUES(${email},${email},${name},${phone})
      ON CONFLICT(normalized_email) DO UPDATE SET full_name=EXCLUDED.full_name,phone=EXCLUDED.phone,updated_at=now()
      RETURNING id
-   ), a AS (
+   ), a_updated AS (
+     UPDATE customer_addresses SET recipient_name=${recipient},line1=${line1},line2=${line2||null},city=${city},state=${state||null},postal_code=${postal},country_code=${country},phone=${phone},updated_at=now()
+     WHERE customer_id=(SELECT id FROM c) AND is_default=true AND archived_at IS NULL
+     RETURNING id,customer_id
+   ), a_inserted AS (
      INSERT INTO customer_addresses(customer_id,recipient_name,line1,line2,city,state,postal_code,country_code,phone,is_default)
      SELECT id,${recipient},${line1},${line2||null},${city},${state||null},${postal},${country},${phone},true FROM c
+     WHERE NOT EXISTS (SELECT 1 FROM a_updated)
      RETURNING id,customer_id
+   ), a AS (
+     SELECT id,customer_id FROM a_updated
+     UNION ALL
+     SELECT id,customer_id FROM a_inserted
    )
    INSERT INTO subscriptions(customer_id,plan_code,plan_version,razorpay_subscription_id,status,quantity,address_id,address_snapshot,checkout_idempotency_key)
    SELECT a.customer_id,${b.planCode},1,${provider.id},'created',1,a.id,${JSON.stringify({recipientName:recipient,line1,line2,city,state,postalCode:postal,countryCode:country,phone})}::jsonb,${key} FROM a
