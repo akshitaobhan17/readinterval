@@ -9,6 +9,12 @@ async function sendShippingEmail(db,row,dispatchId){
 module.exports=async function(req,res){
  const key=process.env.INTERVAL_ADMIN_KEY;if(!key||req.headers["x-admin-key"]!==key)return json(res,401,{error:"Unauthorized"});
  if(req.method==="GET"){
+  if(req.query?.emailHistory==="true"){
+   const id=String(req.query?.subscriptionId||"").trim();
+   if(!id)return json(res,400,{error:"subscriptionId required"});
+   try{const db=getDb();const emails=await db`SELECT event_type,recipient_email,subject,status,error,created_at,sent_at FROM subscription_email_events WHERE subscription_id=${id} ORDER BY created_at DESC LIMIT 50`;return json(res,200,{emails});}
+   catch(e){console.error(e.message);return json(res,500,{error:"Email history unavailable"});}
+  }
   const issue=String(req.query?.issue||""),format=String(req.query?.format||"");
   if(!issue||!["regular","pocket"].includes(format))return json(res,400,{error:"issue and format are required"});
   try{const db=getDb();const rows=await db`SELECT e.id,e.issue_code,e.format,e.quantity,e.entitlement_status,c.email,c.full_name,d.id dispatch_id,d.status dispatch_status,d.tracking_number,e.subscription_id,e.customer_id,a.recipient_name,a.line1,a.line2,a.city,a.state,a.postal_code,a.country_code,a.phone FROM issue_entitlements e JOIN customers c ON c.id=e.customer_id JOIN subscription_payments p ON p.id=e.payment_id AND p.status='captured' JOIN issues i ON i.issue_code=e.issue_code AND i.entitlement_cutoff_at>=p.billing_period_start AND i.entitlement_cutoff_at<p.billing_period_end LEFT JOIN dispatches d ON d.entitlement_id=e.id LEFT JOIN subscriptions s ON s.id=e.subscription_id LEFT JOIN customer_addresses a ON a.id=s.address_id WHERE e.issue_code=${issue} AND e.format=${format} AND e.entitlement_status IN ('eligible','held','dispatched') ORDER BY c.email`;return json(res,200,{issue,format,rows});}catch(e){console.error(e.message);return json(res,500,{error:"Dispatch list unavailable"});}
