@@ -5,8 +5,11 @@ const unixDate=v=>Number.isFinite(Number(v))&&Number(v)>0?new Date(Number(v)*100
 const {sendSubscriptionEmail}=require("./subscription-emails");
 module.exports=async function handler(req,res){
  if(req.method!=="POST"){res.setHeader("Allow","POST");return json(res,405,{error:"Method not allowed"});}
- if(!process.env.DATABASE_URL||!process.env.SUBSCRIPTION_WORKER_SECRET)return json(res,503,{error:"Worker is not configured"});
- if(req.headers.authorization!=="Bearer "+process.env.SUBSCRIPTION_WORKER_SECRET)return json(res,401,{error:"Unauthorized"});
+ if(!process.env.DATABASE_URL||(!process.env.SUBSCRIPTION_WORKER_SECRET&&!process.env.CRON_SECRET))return json(res,503,{error:"Worker not configured"});
+ const authorization=req.headers.authorization;
+ const workerAuthorized=Boolean(process.env.SUBSCRIPTION_WORKER_SECRET&&authorization==="Bearer "+process.env.SUBSCRIPTION_WORKER_SECRET);
+ const cronAuthorized=Boolean(process.env.CRON_SECRET&&authorization==="Bearer "+process.env.CRON_SECRET);
+ if(!workerAuthorized&&!cronAuthorized)return json(res,401,{error:"Unauthorized"});
  const db=getDb();
  try{
   const rows=await db`WITH due AS (SELECT id FROM webhook_events WHERE ((processing_status IN ('received','failed') AND (next_attempt_at IS NULL OR next_attempt_at<=now())) OR (processing_status='processing' AND locked_at < now()-interval '10 minutes')) ORDER BY received_at FOR UPDATE SKIP LOCKED LIMIT 25)
@@ -43,7 +46,7 @@ module.exports=async function handler(req,res){
      }
      if((type==="subscription.pending"||type==="subscription.halted")&&payment?.status==="failed"){
       const customer=await db`SELECT s.id AS subscription_id,c.id AS customer_id,c.email,c.full_name FROM subscriptions s JOIN customers c ON c.id=s.customer_id WHERE s.id=${local[0].id} LIMIT 1`;
-      if(customer.length)await sendSubscriptionEmail({db,eventKey:"razorpay:"+e.event_id,eventType:"subscription_payment_failed",subscriptionId:customer[0].subscription_id,customerId:customer[0].customer_id,to:customer[0].email,subject:"A little payment hiccup",headline:"Looks like a payment hiccup.",paragraphs:["Hi "+(customer[0].full_name||"there")+",","Razorpay couldn't complete your latest subscription payment. Your next issue may be affected until the payment is successful.","Please check your payment method or retry through your Razorpay subscription link. If you need a hand, write to orders@readinterval.in."]});
+      if(customer.length)await sendSubscriptionEmail({db,eventKey:"razorpay:"+e.event_id,eventType:"subscription_payment_failed",subscriptionId:customer[0].subscription_id,customerId:customer[0].customer_id,to:customer[0].email,subject:"A little payment hiccup",headline:"Looks like a payment hiccup.",paragraphs:["Hi "+(customer[0].full_name||"there")+",","Razorpay couldn't complete your latest subscription payment. Your next issue may be affected until the payment is successful.","Please check your payment method or retry through your Razorpay subscription link. If you need a hand, write to readinterval.in@gmail.com."]});
      }
     }
     await db`UPDATE webhook_events SET processing_status='processed',processed_at=now(),error=NULL,next_attempt_at=NULL,locked_at=NULL WHERE id=${e.id}`;processed++;
