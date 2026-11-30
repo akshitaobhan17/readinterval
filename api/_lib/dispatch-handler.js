@@ -1,19 +1,9 @@
 const {getDb}=require("./db");
 const json=(res,s,b)=>res.status(s).json(b);\nconst {sendSubscriptionEmail}=require("./subscription-emails");
 const escapeHtml=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]));
-async function sendShippingEmail(row){
- const response=await fetch("https://api.resend.com/emails",{
-  method:"POST",
-  headers:{Authorization:"Bearer "+process.env.RESEND_API_KEY,"Content-Type":"application/json"},
-  body:JSON.stringify({
-   from:process.env.RESEND_FROM_EMAIL,to:[row.email],subject:"Your Interval is on its way",
-   html:'<div style="font-family:Arial,sans-serif;max-width:620px;color:#111;line-height:1.6"><h1>Your Interval is on its way.</h1><p>Hi '+escapeHtml(row.full_name||"there")+',</p><p>Your <strong>'+escapeHtml(row.format==="pocket"?"Pocket":"Regular")+' issue '+escapeHtml(row.issue_code)+'</strong> has been dispatched.</p><p><strong>Courier:</strong> '+escapeHtml(row.courier||"")+'<br><strong>Tracking number:</strong> '+escapeHtml(row.tracking_number)+'</p>'+(row.tracking_url?'<p><a href="'+escapeHtml(row.tracking_url)+'">Track your delivery</a></p>':"")+'<p>— The Interval</p></div>',
-   text:'Your Interval is on its way.\n\nHi '+(row.full_name||"there")+',\n\nYour '+row.format+' issue '+row.issue_code+' has been dispatched.\nCourier: '+(row.courier||"")+'\nTracking number: '+row.tracking_number+(row.tracking_url?'\nTrack your delivery: '+row.tracking_url:"")+'\n\n— The Interval'
-  })
- });
- const payload=await response.json().catch(()=>({}));
- if(!response.ok)throw new Error("Resend rejected shipping email ("+response.status+")");
- return payload.id||null;
+async function sendShippingEmail(db,row,dispatchId){
+ const tracking=row.tracking_url?" Track it here: "+row.tracking_url:"";
+ return sendSubscriptionEmail({db,eventKey:"dispatch:"+dispatchId+":shipped",eventType:"issue_dispatched",subscriptionId:row.subscription_id,dispatchId,customerId:row.customer_id,to:row.email,subject:"Your Interval is on its way",headline:"A little reading is on its way.",paragraphs:["Hi "+(row.full_name||"there")+",","Your "+(row.format==="pocket"?"Pocket":"Regular")+" issue "+row.issue_code+" has been dispatched.","Courier: "+(row.courier||"Not specified")+" · Tracking number: "+row.tracking_number+(tracking?" · "+tracking:"")]});
 }
 module.exports=async function(req,res){
  const key=process.env.INTERVAL_ADMIN_KEY;if(!key||req.headers["x-admin-key"]!==key)return json(res,401,{error:"Unauthorized"});
@@ -69,8 +59,8 @@ module.exports=async function(req,res){
    if(!row.email){await db`UPDATE dispatches SET shipping_email_sent_at=NULL WHERE id=${id} AND shipping_email_id IS NULL`;return json(res,409,{error:"No customer email is attached to this dispatch"});}
    await db`UPDATE issue_entitlements SET entitlement_status='dispatched',updated_at=now() WHERE id=(SELECT entitlement_id FROM dispatches WHERE id=${id})`;
    try{
-    const messageId=await sendShippingEmail(row);
-    await db`UPDATE dispatches SET shipping_email_id=${messageId},updated_at=now() WHERE id=${id}`;
+    const emailResult=await sendShippingEmail(db,row,id);
+    await db`UPDATE dispatches SET shipping_email_id=${emailResult.id||null},updated_at=now() WHERE id=${id}`;
     return json(res,200,{dispatch:{id:row.id,issue_code:row.issue_code,status:"shipped"},shippingEmailSent:true});
    }catch(emailError){
     await db`UPDATE dispatches SET shipping_email_sent_at=NULL,updated_at=now() WHERE id=${id} AND shipping_email_id IS NULL`;
