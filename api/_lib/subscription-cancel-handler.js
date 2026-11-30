@@ -1,12 +1,14 @@
 const Razorpay=require("razorpay");
 const {getDb}=require("./db");
 const json=(res,s,b)=>res.status(s).json(b);
+async function readJson(req){if(req.body&&typeof req.body==="object"&&!Buffer.isBuffer(req.body))return req.body;if(typeof req.body==="string")return JSON.parse(req.body);if(Buffer.isBuffer(req.body))return JSON.parse(req.body.toString("utf8"));const chunks=[];for await(const chunk of req)chunks.push(Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk));const raw=Buffer.concat(chunks).toString("utf8");return raw?JSON.parse(raw):{};}
 module.exports=async function(req,res){
  const key=process.env.INTERVAL_ADMIN_KEY;
  if(!key||req.headers["x-admin-key"]!==key)return json(res,401,{error:"Unauthorized"});
  if(req.method!=="POST"){res.setHeader("Allow","POST");return json(res,405,{error:"Method not allowed"});}
  if(!process.env.RAZORPAY_KEY_ID||!process.env.RAZORPAY_KEY_SECRET||!process.env.DATABASE_URL)return json(res,503,{error:"Subscription cancellation is not configured"});
- const localId=String(req.body?.subscriptionId||"").trim();
+ let body;try{body=await readJson(req);}catch{return json(res,400,{error:"Invalid cancellation request"});}
+ const localId=String(body.subscriptionId||"").trim();
  if(!/^[0-9a-f-]{36}$/i.test(localId))return json(res,400,{error:"A valid subscription ID is required"});
  const db=getDb();
  try{
