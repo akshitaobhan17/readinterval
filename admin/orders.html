@@ -30,7 +30,8 @@ async function loadOrders(){
 function orderCosts(o){
  const saved=costState.orders[o.id]||{},s=costState.settings;
  const paid=o.type!=='manual';
- const freeManual=!paid&&/(gift|pr|replacement|complimentary)/i.test(String(o.reason||""));\n return {selling_price:saved.selling_price!==undefined?saved.selling_price:(paid?Number(o.amount||0)/100:(freeManual?0:s.selling_price)),printing:saved.printing!==undefined?saved.printing:s.printing,sleeve:saved.sleeve!==undefined?saved.sleeve:s.sleeve,brown_paper:saved.brown_paper!==undefined?saved.brown_paper:s.brown_paper,sticker:saved.sticker!==undefined?saved.sticker:s.sticker,shipping:saved.shipping!==undefined?saved.shipping:'',gateway_fee:saved.gateway_fee!==undefined?saved.gateway_fee:(paid?s.gateway_fee:0)};
+ const freeManual=!paid&&/(gift|pr|replacement|complimentary)/i.test(String(o.reason||""));
+ return {selling_price:saved.selling_price!==undefined?saved.selling_price:(paid?Number(o.amount||0)/100:(freeManual?0:s.selling_price)),printing:saved.printing!==undefined?saved.printing:s.printing,sleeve:saved.sleeve!==undefined?saved.sleeve:s.sleeve,brown_paper:saved.brown_paper!==undefined?saved.brown_paper:s.brown_paper,sticker:saved.sticker!==undefined?saved.sticker:s.sticker,shipping:saved.shipping!==undefined?saved.shipping:'',gateway_fee:saved.gateway_fee!==undefined?saved.gateway_fee:(paid?s.gateway_fee:0)};
 }
 function orderMath(c){
  const complete=c.shipping!==''&&c.shipping!==null&&c.shipping!==undefined;
