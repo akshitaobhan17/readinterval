@@ -1,4 +1,4 @@
-const DEFAULT_SETTINGS = Object.freeze({ selling_price: 449, printing: 200, sleeve: 10, brown_paper: 14, sticker: 3, gateway_fee: 10.60 });
+const DEFAULT_SETTINGS = Object.freeze({ selling_price: 449, printing: 200, sleeve: 10, brown_paper: 14, sticker: 3, gateway_fee: 0 });
 
 function money(value, fallback) {
   if (value === "" || value === null || value === undefined) return fallback;
@@ -33,19 +33,20 @@ function normalizeOrderCosts(input, orderId) {
     brown_paper: money(input.brown_paper, 0),
     sticker: money(input.sticker, 0),
     shipping,
-    gateway_fee: money(input.gateway_fee, 0),
+    gateway_fee: input.gateway_fee === "" || input.gateway_fee === null || input.gateway_fee === undefined ? "" : money(input.gateway_fee, 0),
     updated_at: new Date().toISOString()
   };
 }
 
 function calculateOrder(costs) {
   const shippingEntered = costs.shipping !== "" && costs.shipping !== null && costs.shipping !== undefined;
-  const expenses = costs.printing + costs.sleeve + costs.brown_paper + costs.sticker + (shippingEntered ? costs.shipping : 0) + costs.gateway_fee;
+  const feeEntered = costs.gateway_fee !== "" && costs.gateway_fee !== null && costs.gateway_fee !== undefined;
+  const expenses = costs.printing + costs.sleeve + costs.brown_paper + costs.sticker + (shippingEntered ? costs.shipping : 0) + (feeEntered ? costs.gateway_fee : 0);
   return {
     revenue: costs.selling_price,
     expenses: Math.round(expenses * 100) / 100,
     profit: Math.round((costs.selling_price - expenses) * 100) / 100,
-    complete: shippingEntered
+    complete: shippingEntered && feeEntered
   };
 }
 
