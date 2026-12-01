@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The Interval — Orders</title>
 <style>
 body{font-family:Arial,sans-serif;margin:0;background:#f6f2ea;color:#111}.wrap{max-width:1100px;margin:0 auto;padding:32px 20px}h1{font-size:36px;margin:0 0 8px}.muted{color:#666}.bar{display:flex;gap:10px;flex-wrap:wrap;margin:24px 0}.bar input{padding:12px;border:1px solid #bbb;border-radius:6px;min-width:260px}.btn{padding:12px 16px;border:0;border-radius:6px;background:#111;color:#fff;cursor:pointer}.btn.secondary{background:#eee;color:#111}.card,.form{background:#fff;border:1px solid #ddd;border-radius:10px;padding:18px;margin:14px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.grid input{padding:11px;border:1px solid #bbb;border-radius:6px}.status{font-weight:700}.shipped{color:#18794e}.delivered{color:#18794e}.paid{color:#a05a00}.manual{color:#6b46c1}.track{display:flex;gap:8px;margin-top:14px}.track input{flex:1;padding:10px;border:1px solid #bbb;border-radius:6px}.small{font-size:13px}.error{color:#b42318}.success{color:#18794e}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.tracking-link{color:#111;font-weight:700}.date{font-size:13px;color:#666;margin-top:6px}@media(max-width:700px){.grid{grid-template-columns:1fr}.track{flex-direction:column}}
-</style></head><body><main class="wrap">
+.performance{background:#fff;border:1px solid #ddd;border-radius:12px;padding:20px;margin:18px 0}.metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}.metric{background:#f6f2ea;border-radius:9px;padding:14px}.metric span{display:block;color:#666;font-size:12px}.metric strong{display:block;font-size:24px;margin-top:5px}.settings-grid,.cost-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.settings-grid label,.cost-grid label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#666}.settings-grid input,.cost-grid input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #bbb;border-radius:6px;color:#111;font-size:14px}.cost-panel{margin-top:16px;padding-top:14px;border-top:1px solid #e5e5e5}.cost-panel h3{font-size:16px;margin:0 0 10px}.cost-result{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-top:12px;padding:12px;background:#f6f2ea;border-radius:8px}.cost-result strong{font-size:20px}.profit-positive{color:#18794e}.profit-negative{color:#b42318}.hint{font-size:12px;color:#666;margin:8px 0 0}.cost-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}@media(max-width:800px){.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.settings-grid,.cost-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){.metric-grid,.settings-grid,.cost-grid{grid-template-columns:1fr}.metric strong{font-size:21px}}</style></head><body><main class="wrap">
 <h1>The Interval — Orders</h1><p class="muted">Private shipping desk. <a href="/admin/subscriptions.html" style="color:#111;font-weight:700">Open subscription desk ↗</a></p>
 <div class="bar"><input id="key" type="password" placeholder="Admin key"><button class="btn" id="load">Load orders</button><button class="btn secondary" id="add">+ Add manual / gift order</button></div>
 <div id="manualForm" class="form" style="display:none"><h2>Add manual / gift order</h2><p class="muted">For creator gifts, PR copies, replacements and offline orders. No Razorpay payment is created.</p><div class="grid">
@@ -10,17 +10,49 @@ body{font-family:Arial,sans-serif;margin:0;background:#f6f2ea;color:#111}.wrap{m
 <input id="mAddress" placeholder="Address"><input id="mCity" placeholder="City"><input id="mState" placeholder="State"><input id="mPin" placeholder="PIN">
 <input id="mTracking" placeholder="Tracking number"><input id="mReason" value="Creator gift" placeholder="Reason">
 </div><div class="actions"><button class="btn" id="saveManual">Add order</button><button class="btn secondary" id="cancelManual">Cancel</button></div></div>
-<div id="message"></div><div id="orders"></div></main>
+<div id="message"></div><section class="performance"><h2>Business performance</h2><div class="metric-grid" id="metrics"></div><p class="hint">Profit totals include only orders where actual shipping has been entered and saved. Manual / gifted copies count as costs, with ₹0 revenue unless you enter an offline sale amount.</p><h3>Default unit costs</h3><p class="hint">These defaults are used for new order cost records. Existing saved order costs do not change when defaults are edited.</p><div class="settings-grid"><label>Selling price (₹)<input id="default-selling_price" type="number" min="0" step="0.01"></label><label>Printing (₹)<input id="default-printing" type="number" min="0" step="0.01"></label><label>Sleeve (₹)<input id="default-sleeve" type="number" min="0" step="0.01"></label><label>Brown paper (₹)<input id="default-brown_paper" type="number" min="0" step="0.01"></label><label>Sticker (₹)<input id="default-sticker" type="number" min="0" step="0.01"></label><label>Razorpay fee (₹)<input id="default-gateway_fee" type="number" min="0" step="0.01"></label></div><div class="cost-actions"><button class="btn" id="saveSettings">Save default costs</button><span class="hint" id="settingsMessage"></span></div></section><div id="orders"></div></main>
 <script>
 const keyEl=document.getElementById('key'),ordersEl=document.getElementById('orders'),messageEl=document.getElementById('message');
+let allOrders=[],costState={settings:{selling_price:449,printing:200,sleeve:10,brown_paper:14,sticker:3,gateway_fee:10.60},orders:{}};
 function esc(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));}
 async function loadOrders(){
  const key=keyEl.value.trim();if(!key){messageEl.innerHTML='<p class="error">Enter your admin key.</p>';return}
  localStorage.setItem('interval_admin_key',key);messageEl.textContent='Loading…';
- const r=await fetch('/api/admin-orders?t='+Date.now(),{cache:'no-store',headers:{'x-admin-key':key,'cache-control':'no-cache'}}),d=await r.json().catch(()=>({}));
- if(!r.ok){messageEl.innerHTML='<p class="error">'+esc(d.error||'Could not load orders.')+'</p>';return}
+ const headers={'x-admin-key':key,'cache-control':'no-cache'};
+ const results=await Promise.all([fetch('/api/admin-orders?t='+Date.now(),{cache:'no-store',headers}),fetch('/api/order-costs?t='+Date.now(),{cache:'no-store',headers})]);
+ const d=await results[0].json().catch(()=>({})),c=await results[1].json().catch(()=>({}));
+ if(!results[0].ok){messageEl.innerHTML='<p class="error">'+esc(d.error||'Could not load orders.')+'</p>';return}
+ if(!results[1].ok){messageEl.innerHTML='<p class="error">'+esc(c.error||'Could not load saved cost records.')+'</p>';return}
+ allOrders=d.orders||[];costState=c;costState.settings=costState.settings||{};costState.orders=costState.orders||{};
  messageEl.textContent='';
- ordersEl.innerHTML=d.orders.length?d.orders.map(renderOrder).join(''):'<p>No Interval orders found.</p>';
+ Object.keys(costState.settings).forEach(k=>{const el=document.getElementById('default-'+k);if(el)el.value=costState.settings[k]});
+ renderPerformance();
+ ordersEl.innerHTML=allOrders.length?allOrders.map(renderOrder).join(''):'<p>No Interval orders found.</p>';
+}
+function orderCosts(o){
+ const saved=costState.orders[o.id]||{},s=costState.settings;
+ const paid=o.type!=='manual';
+ return {selling_price:saved.selling_price!==undefined?saved.selling_price:(paid?Number(o.amount||0)/100:0),printing:saved.printing!==undefined?saved.printing:s.printing,sleeve:saved.sleeve!==undefined?saved.sleeve:s.sleeve,brown_paper:saved.brown_paper!==undefined?saved.brown_paper:s.brown_paper,sticker:saved.sticker!==undefined?saved.sticker:s.sticker,shipping:saved.shipping!==undefined?saved.shipping:'',gateway_fee:saved.gateway_fee!==undefined?saved.gateway_fee:(paid?s.gateway_fee:0)};
+}
+function orderMath(c){
+ const complete=c.shipping!==''&&c.shipping!==null&&c.shipping!==undefined;
+ const expenses=Number(c.printing)+Number(c.sleeve)+Number(c.brown_paper)+Number(c.sticker)+(complete?Number(c.shipping):0)+Number(c.gateway_fee);
+ return {complete,expenses,profit:Number(c.selling_price)-expenses};
+}
+function rupees(v){return '₹'+Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function renderPerformance(){
+ const complete=allOrders.map(o=>({o,c:orderCosts(o)})).filter(x=>orderMath(x.c).complete);
+ const paidRevenue=allOrders.filter(o=>o.type!=='manual').reduce((n,o)=>n+Number(o.amount||0)/100,0);
+ const profit=complete.reduce((n,x)=>n+orderMath(x.c).profit,0);
+ const avgShipping=complete.length?complete.reduce((n,x)=>n+Number(x.c.shipping),0)/complete.length:0;
+ const pending=allOrders.length-complete.length;
+ document.getElementById('metrics').innerHTML='<div class="metric"><span>Razorpay sales revenue</span><strong>'+rupees(paidRevenue)+'</strong></div><div class="metric"><span>Profit on costed orders</span><strong class="'+(profit>=0?'profit-positive':'profit-negative')+'">'+rupees(profit)+'</strong></div><div class="metric"><span>Average shipping</span><strong>'+rupees(avgShipping)+'</strong></div><div class="metric"><span>Orders with shipping recorded</span><strong>'+complete.length+' / '+allOrders.length+'</strong></div><div class="metric"><span>Orders awaiting shipping cost</span><strong>'+pending+'</strong></div>';
+}
+function costPanel(o){
+ const c=orderCosts(o),m=orderMath(c),fields=[['selling_price','Sale amount'],['printing','Printing'],['sleeve','Sleeve'],['brown_paper','Brown paper'],['sticker','Sticker'],['shipping','India Post shipping'],['gateway_fee','Payment gateway fee']];
+ const inputs=fields.map(f=>'<label>'+f[1]+' (₹)<input type="number" min="0" step="0.01" id="cost-'+esc(o.id)+'-'+f[0]+'" value="'+(c[f[0]]===''?'':esc(c[f[0]]))+'" placeholder="'+(f[0]==='shipping'?'Enter actual postage':'0.00')+'"></label>').join('');
+ const result=m.complete?'<strong class="'+(m.profit>=0?'profit-positive':'profit-negative')+'">'+rupees(m.profit)+'</strong>':'<strong>Pending</strong>';
+ return '<div class="cost-panel"><h3>Order costs &amp; profit</h3><div class="cost-grid">'+inputs+'</div><div class="cost-result"><span><strong>Profit on this order</strong><br><span class="hint">'+(m.complete?'Shipping recorded · '+rupees(m.expenses)+' total costs':'Enter actual India Post shipping to calculate profit')+'</span></span>'+result+'</div><div class="cost-actions"><button class="btn" onclick="saveOrderCosts(\''+esc(o.id)+'\')">Save order costs</button><span class="hint">'+(costState.orders[o.id]?'Saved':'Using defaults — save after entering postage')+'</span></div></div>';
 }
 function renderOrder(o){
  const manual=o.type==='manual';
@@ -30,21 +62,32 @@ function renderOrder(o){
  const statusClass=delivered?'delivered':shipped?'shipped':manual?'manual':'paid';
  let controls='';
  if(manual){
-   controls=`<div class="track"><select id="mstatus-${esc(o.id)}" style="padding:10px;border:1px solid #bbb;border-radius:6px;background:#fff">
-   <option ${status==='Gifted'?'selected':''}>Gifted</option><option ${status==='Shipped'?'selected':''}>Shipped</option><option ${status==='Delivered'?'selected':''}>Delivered</option>
-   </select><input id="mtrack-${esc(o.id)}" value="${esc(o.tracking||'')}" placeholder="Tracking number">
-   <button class="btn" onclick="saveManualStatus('${esc(o.id)}')">Save status / tracking</button>
-   <button class="btn secondary" onclick="sendGift('${esc(o.id)}')">Send gift email</button></div>`;
+   controls='<div class="track"><select id="mstatus-'+esc(o.id)+'" style="padding:10px;border:1px solid #bbb;border-radius:6px;background:#fff"><option '+(status==='Gifted'?'selected':'')+'>Gifted</option><option '+(status==='Shipped'?'selected':'')+'>Shipped</option><option '+(status==='Delivered'?'selected':'')+'>Delivered</option></select><input id="mtrack-'+esc(o.id)+'" value="'+esc(o.tracking||'')+'" placeholder="Tracking number"><button class="btn" onclick="saveManualStatus(\''+esc(o.id)+'\')">Save status / tracking</button><button class="btn secondary" onclick="sendGift(\''+esc(o.id)+'\')">Send gift email</button></div>';
  }else if(delivered){
    controls='<p class="success">Delivery email sent.</p>';
  }else if(shipped){
-   controls=`<div class="actions"><button class="btn" onclick="deliver('${esc(o.id)}')">Mark delivered + email</button></div>`;
+   controls='<div class="actions"><button class="btn" onclick="deliver(\''+esc(o.id)+'\')">Mark delivered + email</button></div>';
  }else{
-   controls=`<div class="track"><input id="track-${esc(o.id)}" placeholder="India Post tracking / article number">
-   <button class="btn" onclick="ship('${esc(o.id)}')">Mark shipped + email</button></div>`;
+   controls='<div class="track"><input id="track-'+esc(o.id)+'" placeholder="India Post tracking / article number"><button class="btn" onclick="ship(\''+esc(o.id)+'\')">Mark shipped + email</button></div>';
  }
- return `<section class="card"><div class="grid"><div><strong>${esc(o.name)}</strong><br><span class="small">${esc(o.email)} · ${esc(o.phone)}</span><p>${esc([o.address,o.city,o.state,o.pin].filter(Boolean).join(', '))}</p><p class="small">${esc(o.product||'')}${o.reason?' · '+esc(o.reason):''}</p></div><div><div>Order: <strong>${esc(o.id)}</strong></div><div>${manual?'Type: <span class="status manual">Manual / Gifted</span>':'Amount: ₹'+(o.amount/100).toFixed(0)}</div><div>Status: <span class="status ${statusClass}">${esc(status)}</span></div>${o.tracking?'<div>Tracking: <strong>'+esc(o.tracking)+'</strong></div>':''}${o.shippedAt?'<div class="date">Shipped: '+esc(new Date(o.shippedAt).toLocaleString())+'</div>':''}${o.deliveredAt?'<div class="date">Delivered: '+esc(new Date(o.deliveredAt).toLocaleString())+'</div>':''}</div></div>${controls}</section>`;
+ return '<section class="card"><div class="grid"><div><strong>'+esc(o.name)+'</strong><br><span class="small">'+esc(o.email)+' · '+esc(o.phone)+'</span><p>'+esc([o.address,o.city,o.state,o.pin].filter(Boolean).join(', '))+'</p><p class="small">'+esc(o.product||'')+(o.reason?' · '+esc(o.reason):'')+'</p></div><div><div>Order: <strong>'+esc(o.id)+'</strong></div><div>'+(manual?'Type: <span class="status manual">Manual / Gifted</span>':'Amount: ₹'+(o.amount/100).toFixed(0))+'</div><div>Status: <span class="status '+statusClass+'">'+esc(status)+'</span></div>'+(o.tracking?'<div>Tracking: <strong>'+esc(o.tracking)+'</strong></div>':'')+(o.shippedAt?'<div class="date">Shipped: '+esc(new Date(o.shippedAt).toLocaleString())+'</div>':'')+(o.deliveredAt?'<div class="date">Delivered: '+esc(new Date(o.deliveredAt).toLocaleString())+'</div>':'')+'</div></div>'+controls+costPanel(o)+'</section>';
 }
+async function saveOrderCosts(id){
+ const fields=['selling_price','printing','sleeve','brown_paper','sticker','shipping','gateway_fee'],costs={};
+ fields.forEach(k=>{const el=document.getElementById('cost-'+id+'-'+k);costs[k]=el?el.value:''});
+ const r=await fetch('/api/order-costs',{method:'PUT',headers:{'Content-Type':'application/json','x-admin-key':keyEl.value.trim()},body:JSON.stringify({action:'order',order_id:id,costs})}),d=await r.json().catch(()=>({}));
+ if(!r.ok){alert(d.error||'Could not save order costs.');return}
+ costState.orders[id]=d.costs;renderPerformance();ordersEl.innerHTML=allOrders.map(renderOrder).join('');
+}
+async function saveSettings(){
+ const keys=['selling_price','printing','sleeve','brown_paper','sticker','gateway_fee'],settings={};
+ keys.forEach(k=>{settings[k]=document.getElementById('default-'+k).value});
+ const msg=document.getElementById('settingsMessage');msg.textContent='Saving…';
+ const r=await fetch('/api/order-costs',{method:'PUT',headers:{'Content-Type':'application/json','x-admin-key':keyEl.value.trim()},body:JSON.stringify({action:'settings',settings})}),d=await r.json().catch(()=>({}));
+ if(!r.ok){msg.textContent=d.error||'Could not save defaults.';return}
+ costState.settings=d.settings;msg.textContent='Default costs saved.';renderPerformance();ordersEl.innerHTML=allOrders.map(renderOrder).join('');
+}
+document.getElementById('saveSettings').onclick=saveSettings;
 async function addManual(){
  const o={id:'MAN-'+Date.now(),name:mName.value.trim(),email:mEmail.value.trim(),phone:mPhone.value.trim(),product:mProduct.value.trim()||'The Interval',address:mAddress.value.trim(),city:mCity.value.trim(),state:mState.value.trim(),pin:mPin.value.trim(),tracking:mTracking.value.trim(),reason:mReason.value.trim()||'Manual',status:'Shipped',createdAt:new Date().toISOString()};
  if(!o.name||!o.email||!o.address){alert('Name, email and address are required.');return}
