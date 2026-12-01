@@ -19,11 +19,9 @@ async function loadOrders(){
  const key=keyEl.value.trim();if(!key){messageEl.innerHTML='<p class="error">Enter your admin key.</p>';return}
  localStorage.setItem('interval_admin_key',key);messageEl.textContent='Loading…';
  const headers={'x-admin-key':key,'cache-control':'no-cache'};
- const results=await Promise.all([fetch('/api/admin-orders?t='+Date.now(),{cache:'no-store',headers}),fetch('/api/order-costs?t='+Date.now(),{cache:'no-store',headers})]);
- const d=await results[0].json().catch(()=>({})),c=await results[1].json().catch(()=>({}));
- if(!results[0].ok){messageEl.innerHTML='<p class="error">'+esc(d.error||'Could not load orders.')+'</p>';return}
- if(!results[1].ok){messageEl.innerHTML='<p class="error">'+esc(c.error||'Could not load saved cost records.')+'</p>';return}
- allOrders=d.orders||[];costState=c;costState.settings=costState.settings||{};costState.orders=costState.orders||{};
+ const r=await fetch('/api/admin-orders?t='+Date.now(),{cache:'no-store',headers}),d=await r.json().catch(()=>({}));
+ if(!r.ok){messageEl.innerHTML='<p class="error">'+esc(d.error||'Could not load orders.')+'</p>';return}
+ allOrders=d.orders||[];costState=d.costState||costState;costState.settings=costState.settings||{};costState.orders=costState.orders||{};
  messageEl.textContent='';
  Object.keys(costState.settings).forEach(k=>{const el=document.getElementById('default-'+k);if(el)el.value=costState.settings[k]});
  renderPerformance();
@@ -75,7 +73,7 @@ function renderOrder(o){
 async function saveOrderCosts(id){
  const fields=['selling_price','printing','sleeve','brown_paper','sticker','shipping','gateway_fee'],costs={};
  fields.forEach(k=>{const el=document.getElementById('cost-'+id+'-'+k);costs[k]=el?el.value:''});
- const r=await fetch('/api/order-costs',{method:'PUT',headers:{'Content-Type':'application/json','x-admin-key':keyEl.value.trim()},body:JSON.stringify({action:'order',order_id:id,costs})}),d=await r.json().catch(()=>({}));
+ const r=await fetch('/api/admin-orders',{method:'PUT',headers:{'Content-Type':'application/json','x-admin-key':keyEl.value.trim()},body:JSON.stringify({action:'order',order_id:id,costs})}),d=await r.json().catch(()=>({}));
  if(!r.ok){alert(d.error||'Could not save order costs.');return}
  costState.orders[id]=d.costs;renderPerformance();ordersEl.innerHTML=allOrders.map(renderOrder).join('');
 }
@@ -83,7 +81,7 @@ async function saveSettings(){
  const keys=['selling_price','printing','sleeve','brown_paper','sticker','gateway_fee'],settings={};
  keys.forEach(k=>{settings[k]=document.getElementById('default-'+k).value});
  const msg=document.getElementById('settingsMessage');msg.textContent='Saving…';
- const r=await fetch('/api/order-costs',{method:'PUT',headers:{'Content-Type':'application/json','x-admin-key':keyEl.value.trim()},body:JSON.stringify({action:'settings',settings})}),d=await r.json().catch(()=>({}));
+ const r=await fetch('/api/admin-orders',{method:'PUT',headers:{'Content-Type':'application/json','x-admin-key':keyEl.value.trim()},body:JSON.stringify({action:'settings',settings})}),d=await r.json().catch(()=>({}));
  if(!r.ok){msg.textContent=d.error||'Could not save defaults.';return}
  costState.settings=d.settings;msg.textContent='Default costs saved.';renderPerformance();ordersEl.innerHTML=allOrders.map(renderOrder).join('');
 }
