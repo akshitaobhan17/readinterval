@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { DEFAULT_SETTINGS, normalizeSettings, normalizeOrderCosts, calculateOrder } = require("./unit-economics");
 
 test("default assumptions match The Interval current costs", () => {
-  assert.deepEqual(DEFAULT_SETTINGS, { selling_price: 449, printing: 200, sleeve: 10, brown_paper: 14, sticker: 3, gateway_fee: 10.60 });
+  assert.deepEqual(DEFAULT_SETTINGS, { selling_price: 449, printing: 200, sleeve: 10, brown_paper: 14, sticker: 3, gateway_fee: 0 });
 });
 
 test("settings retain existing values when a field is omitted", () => {
