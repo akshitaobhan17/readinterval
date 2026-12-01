@@ -10,10 +10,10 @@ body{font-family:Arial,sans-serif;margin:0;background:#f6f2ea;color:#111}.wrap{m
 <input id="mAddress" placeholder="Address"><input id="mCity" placeholder="City"><input id="mState" placeholder="State"><input id="mPin" placeholder="PIN">
 <input id="mTracking" placeholder="Tracking number"><input id="mReason" value="Creator gift" placeholder="Reason">
 </div><div class="actions"><button class="btn" id="saveManual">Add order</button><button class="btn secondary" id="cancelManual">Cancel</button></div></div>
-<div id="message"></div><section class="performance"><h2>Business performance</h2><div class="metric-grid" id="metrics"></div><p class="hint">Profit totals include only orders where actual shipping has been entered and saved. Gift / PR / replacement copies count as costs, with ₹0 revenue. Manual paid orders can have their sale amount entered below.</p><h3>Monthly breakdown</h3><div id="monthlyReport"></div><h3>Default unit costs</h3><p class="hint">These defaults are used for new order cost records. Existing saved order costs do not change when defaults are edited.</p><div class="settings-grid"><label>Selling price (₹)<input id="default-selling_price" type="number" min="0" step="0.01"></label><label>Printing (₹)<input id="default-printing" type="number" min="0" step="0.01"></label><label>Sleeve (₹)<input id="default-sleeve" type="number" min="0" step="0.01"></label><label>Brown paper (₹)<input id="default-brown_paper" type="number" min="0" step="0.01"></label><label>Sticker (₹)<input id="default-sticker" type="number" min="0" step="0.01"></label><label>Razorpay fee (₹)<input id="default-gateway_fee" type="number" min="0" step="0.01"></label></div><div class="cost-actions"><button class="btn" id="saveSettings">Save default costs</button><span class="hint" id="settingsMessage"></span></div></section><div id="orders"></div></main>
+<div id="message"></div><section class="performance"><h2>Business performance</h2><div class="metric-grid" id="metrics"></div><p class="hint">Fixed production cost is ₹227 per copy (printing ₹200 + sleeve ₹10 + brown paper ₹14 + sticker ₹3). Sale amount is read from Razorpay. Razorpay fees are fetched automatically from each captured payment. You only enter actual shipping.</p><h3>Monthly breakdown</h3><div id="monthlyReport"></div></section><div id="orders"></div></main>
 <script>
 const keyEl=document.getElementById('key'),ordersEl=document.getElementById('orders'),messageEl=document.getElementById('message');
-let allOrders=[],costState={settings:{selling_price:449,printing:200,sleeve:10,brown_paper:14,sticker:3,gateway_fee:10.60},orders:{}};
+let allOrders=[],costState={settings:{selling_price:449,printing:200,sleeve:10,brown_paper:14,sticker:3,gateway_fee:0},orders:{}};
 function esc(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));}
 async function loadOrders(){
  const key=keyEl.value.trim();if(!key){messageEl.innerHTML='<p class="error">Enter your admin key.</p>';return}
@@ -23,7 +23,6 @@ async function loadOrders(){
  if(!r.ok){messageEl.innerHTML='<p class="error">'+esc(d.error||'Could not load orders.')+'</p>';return}
  allOrders=d.orders||[];costState=d.costState||costState;costState.settings=costState.settings||{};costState.orders=costState.orders||{};
  messageEl.textContent='';
- Object.keys(costState.settings).forEach(k=>{const el=document.getElementById('default-'+k);if(el)el.value=costState.settings[k]});
  renderPerformance();
  ordersEl.innerHTML=allOrders.length?allOrders.map(renderOrder).join(''):'<p>No Interval orders found.</p>';
 }
@@ -31,10 +30,10 @@ function orderCosts(o){
  const saved=costState.orders[o.id]||{},s=costState.settings;
  const paid=o.type!=='manual';
  const freeManual=!paid&&/(gift|pr|replacement|complimentary)/i.test(String(o.reason||""));
- return {selling_price:saved.selling_price!==undefined?saved.selling_price:(paid?Number(o.amount||0)/100:(freeManual?0:s.selling_price)),printing:saved.printing!==undefined?saved.printing:s.printing,sleeve:saved.sleeve!==undefined?saved.sleeve:s.sleeve,brown_paper:saved.brown_paper!==undefined?saved.brown_paper:s.brown_paper,sticker:saved.sticker!==undefined?saved.sticker:s.sticker,shipping:saved.shipping!==undefined?saved.shipping:'',gateway_fee:saved.gateway_fee!==undefined?saved.gateway_fee:(paid?s.gateway_fee:0)};
+ return {selling_price:saved.selling_price!==undefined?saved.selling_price:(paid?Number(o.amount||0)/100:(freeManual?0:s.selling_price)),printing:saved.printing!==undefined?saved.printing:s.printing,sleeve:saved.sleeve!==undefined?saved.sleeve:s.sleeve,brown_paper:saved.brown_paper!==undefined?saved.brown_paper:s.brown_paper,sticker:saved.sticker!==undefined?saved.sticker:s.sticker,shipping:saved.shipping!==undefined?saved.shipping:'',gateway_fee:saved.gateway_fee!==undefined?saved.gateway_fee:(paid?(o.gatewayFee===null||o.gatewayFee===undefined?'':o.gatewayFee):0)};
 }
 function orderMath(c){
- const complete=c.shipping!==''&&c.shipping!==null&&c.shipping!==undefined;
+ const complete=c.shipping!==''&&c.shipping!==null&&c.shipping!==undefined&&c.gateway_fee!==''&&c.gateway_fee!==null&&c.gateway_fee!==undefined;
  const expenses=Number(c.printing)+Number(c.sleeve)+Number(c.brown_paper)+Number(c.sticker)+(complete?Number(c.shipping):0)+Number(c.gateway_fee);
  return {complete,expenses,profit:Number(c.selling_price)-expenses};
 }
@@ -52,10 +51,10 @@ function renderPerformance(){
  document.getElementById('monthlyReport').innerHTML=rows?'<div class="report-wrap"><table class="report-table"><thead><tr><th>Month</th><th>Costed orders</th><th>Revenue</th><th>Shipping</th><th>Total costs</th><th>Profit</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p class="hint">Monthly results will appear once you save actual shipping costs for orders.</p>';
 }
 function costPanel(o){
- const c=orderCosts(o),m=orderMath(c),fields=[['selling_price','Sale amount'],['printing','Printing'],['sleeve','Sleeve'],['brown_paper','Brown paper'],['sticker','Sticker'],['shipping','India Post shipping'],['gateway_fee','Payment gateway fee']];
- const inputs=fields.map(f=>'<label>'+f[1]+' (₹)<input type="number" min="0" step="0.01" id="cost-'+esc(o.id)+'-'+f[0]+'" value="'+(c[f[0]]===''?'':esc(c[f[0]]))+'" placeholder="'+(f[0]==='shipping'?'Enter actual postage':'0.00')+'"></label>').join('');
+ const c=orderCosts(o),m=orderMath(c);
+ const inputs='<label>Actual India Post shipping (₹)<input type="number" min="0" step="0.01" id="cost-'+esc(o.id)+'-shipping" value="'+(c.shipping===''?'':esc(c.shipping))+'" placeholder="Enter actual postage"></label>';
  const result=m.complete?'<strong class="'+(m.profit>=0?'profit-positive':'profit-negative')+'">'+rupees(m.profit)+'</strong>':'<strong>Pending</strong>';
- return '<div class="cost-panel"><h3>Order costs &amp; profit</h3><div class="cost-grid">'+inputs+'</div><div class="cost-result"><span><strong>Profit on this order</strong><br><span class="hint">'+(m.complete?'Shipping recorded · '+rupees(m.expenses)+' total costs':'Enter actual India Post shipping to calculate profit')+'</span></span>'+result+'</div><div class="cost-actions"><button class="btn" onclick="saveOrderCosts(\''+esc(o.id)+'\')">Save order costs</button><span class="hint">'+(costState.orders[o.id]?'Saved':'Using defaults — save after entering postage')+'</span></div></div>';
+ return '<div class="cost-panel"><h3>Order costs &amp; profit</h3><p class="hint">Sale: '+rupees(c.selling_price)+' · Production: '+rupees(Number(c.printing)+Number(c.sleeve)+Number(c.brown_paper)+Number(c.sticker))+' · Razorpay: '+(c.gateway_fee===''?'Fee not returned by Razorpay':rupees(c.gateway_fee))+'</p><div class="cost-grid">'+inputs+'</div><div class="cost-result"><span><strong>Profit on this order</strong><br><span class="hint">'+(m.complete?'Shipping and actual Razorpay fee recorded · '+rupees(m.expenses)+' total costs':(c.gateway_fee===''?'Waiting for actual Razorpay fee · enter shipping when posted':'Enter actual India Post shipping to calculate profit'))+'</span></span>'+result+'</div><div class="cost-actions"><button class="btn" onclick="saveOrderCosts(\''+esc(o.id)+'\')">Save shipping</button><span class="hint">'+(costState.orders[o.id]?'Saved':'Enter postage when dispatched')+'</span></div></div>';
 }
 function renderOrder(o){
  const manual=o.type==='manual';
@@ -76,21 +75,12 @@ function renderOrder(o){
  return '<section class="card"><div class="grid"><div><strong>'+esc(o.name)+'</strong><br><span class="small">'+esc(o.email)+' · '+esc(o.phone)+'</span><p>'+esc([o.address,o.city,o.state,o.pin].filter(Boolean).join(', '))+'</p><p class="small">'+esc(o.product||'')+(o.reason?' · '+esc(o.reason):'')+'</p></div><div><div>Order: <strong>'+esc(o.id)+'</strong></div><div>'+(manual?'Type: <span class="status manual">Manual / Gifted</span>':'Amount: ₹'+(o.amount/100).toFixed(0))+'</div><div>Status: <span class="status '+statusClass+'">'+esc(status)+'</span></div>'+(o.tracking?'<div>Tracking: <strong>'+esc(o.tracking)+'</strong></div>':'')+(o.shippedAt?'<div class="date">Shipped: '+esc(new Date(o.shippedAt).toLocaleString())+'</div>':'')+(o.deliveredAt?'<div class="date">Delivered: '+esc(new Date(o.deliveredAt).toLocaleString())+'</div>':'')+'</div></div>'+controls+costPanel(o)+'</section>';
 }
 async function saveOrderCosts(id){
- const fields=['selling_price','printing','sleeve','brown_paper','sticker','shipping','gateway_fee'],costs={};
- fields.forEach(k=>{const el=document.getElementById('cost-'+id+'-'+k);costs[k]=el?el.value:''});
+ const o=allOrders.find(x=>x.id===id),base=orderCosts(o),el=document.getElementById('cost-'+id+'-shipping'),costs={...base,shipping:el?el.value:''};
  const r=await fetch('/api/admin-orders',{method:'PUT',headers:{'Content-Type':'application/json','x-admin-key':keyEl.value.trim()},body:JSON.stringify({action:'order',order_id:id,costs})}),d=await r.json().catch(()=>({}));
  if(!r.ok){alert(d.error||'Could not save order costs.');return}
  costState.orders[id]=d.costs;renderPerformance();ordersEl.innerHTML=allOrders.map(renderOrder).join('');
 }
-async function saveSettings(){
- const keys=['selling_price','printing','sleeve','brown_paper','sticker','gateway_fee'],settings={};
- keys.forEach(k=>{settings[k]=document.getElementById('default-'+k).value});
- const msg=document.getElementById('settingsMessage');msg.textContent='Saving…';
- const r=await fetch('/api/admin-orders',{method:'PUT',headers:{'Content-Type':'application/json','x-admin-key':keyEl.value.trim()},body:JSON.stringify({action:'settings',settings})}),d=await r.json().catch(()=>({}));
- if(!r.ok){msg.textContent=d.error||'Could not save defaults.';return}
- costState.settings=d.settings;msg.textContent='Default costs saved.';renderPerformance();ordersEl.innerHTML=allOrders.map(renderOrder).join('');
-}
-document.getElementById('saveSettings').onclick=saveSettings;
+
 async function addManual(){
  const o={id:'MAN-'+Date.now(),name:mName.value.trim(),email:mEmail.value.trim(),phone:mPhone.value.trim(),product:mProduct.value.trim()||'The Interval',address:mAddress.value.trim(),city:mCity.value.trim(),state:mState.value.trim(),pin:mPin.value.trim(),tracking:mTracking.value.trim(),reason:mReason.value.trim()||'Manual',status:'Shipped',createdAt:new Date().toISOString()};
  if(!o.name||!o.email||!o.address){alert('Name, email and address are required.');return}
