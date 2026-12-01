@@ -43,8 +43,8 @@ function calculateOrder(costs) {
   const expenses = costs.printing + costs.sleeve + costs.brown_paper + costs.sticker + (shippingEntered ? costs.shipping : 0) + costs.gateway_fee;
   return {
     revenue: costs.selling_price,
-    expenses,
-    profit: costs.selling_price - expenses,
+    expenses: Math.round(expenses * 100) / 100,
+    profit: Math.round((costs.selling_price - expenses) * 100) / 100,
     complete: shippingEntered
   };
 }
